@@ -1,0 +1,45 @@
+name: Comment Policy
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review, labeled, unlabeled]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: comment-policy-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  no-agent-comments:
+    name: no-agent-comments
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - name: Check for comments added in this pull request
+        env:
+          BYPASS: ${{ contains(github.event.pull_request.labels.*.name, 'human-written-docs') }}
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          if [ "$BYPASS" = "true" ]; then
+            echo "The human-written-docs label is present. Reporting comments as warnings only."
+            python3 tools/comment_policy/check.py --base "origin/$BASE_REF" --github --warn-only
+          else
+            python3 tools/comment_policy/check.py --base "origin/$BASE_REF" --github
+          fi
+
+  comment-policy-tests:
+    name: comment-policy-tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - name: Run comment policy unit tests
+        run: python3 -m unittest discover -s tools/comment_policy -v
